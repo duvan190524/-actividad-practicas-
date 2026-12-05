@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CRUD con Supabase</title>
+  <!-- Librería de Supabase (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body{font-family:Arial,sans-serif;background:#f3f4f6;margin:0;padding:24px}
+    .wrap{max-width:640px;margin:auto;background:#fff;padding:24px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+    h1{margin-top:0}
+    .rojo{color:#dc2626;font-size:13px}
+    .tabs{display:flex;gap:6px;margin:16px 0}
+    .tabs button{flex:1;padding:9px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer}
+    .tabs button.on{background:#2563eb;color:#fff;border-color:#2563eb}
+    label{display:block;margin-top:10px;font-size:14px}
+    input{width:100%;padding:8px;margin-top:4px;box-sizing:border-box}
+    .btn{margin-top:14px;padding:9px 18px;background:#2563eb;color:#fff;border:0;border-radius:6px;cursor:pointer}
+    .btn.peligro{background:#dc2626}
+    #mensaje{margin:14px 0;padding:10px;border-radius:6px;min-height:20px}
+    #mensaje.ok{background:#dcfce7;color:#166534}
+    #mensaje.err{background:#fee2e2;color:#991b1b}
+    #mensaje.info{background:#fef9c3;color:#854d0e}
+    table{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px}
+    th,td{border:1px solid #e5e7eb;padding:7px;text-align:left}
+    th{background:#f9fafb}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>CRUD con Supabase</h1>
+    <p id="config" class="rojo"></p>
+
+    <!-- Pestañas -->
+    <div class="tabs">
+      <button data-t="consultar" class="on">Consultar</button>
+      <button data-t="insertar">Insertar</button>
+      <button data-t="actualizar">Actualizar</button>
+      <button data-t="borrar">Borrar</button>
+    </div>
+
+    <!-- Mensajes para el usuario (éxito, error, no encontrado) -->
+    <p id="mensaje" role="status"></p>
+
+    <!-- CONSULTAR -->
+    <section id="consultar">
+      <label>Buscar por usuario (déjalo vacío para ver todos)
+        <input id="filtro" placeholder="Ej: ana">
+      </label>
+      <button id="btnBuscar" class="btn" type="button">Consultar</button>
+      <table>
+        <thead><tr><th>ID</th><th>Usuario</th><th>Contraseña</th></tr></thead>
+        <tbody id="filas"></tbody>
+      </table>
+    </section>
+
+    <!-- INSERTAR -->
+    <section id="insertar" hidden>
+      <form id="formInsertar">
+        <label>Usuario <input id="i-usuario" required></label>
+        <label>Contraseña <input id="i-clave" type="password" required></label>
+        <button class="btn" type="submit">Insertar</button>
+      </form>
+    </section>
+
+    <!-- ACTUALIZAR -->
+    <section id="actualizar" hidden>
+      <form id="formActualizar">
+        <label>ID del registro a modificar <input id="a-id" required></label>
+        <label>Nuevo usuario (vacío = no cambiar) <input id="a-usuario"></label>
+        <label>Nueva contraseña (vacío = no cambiar) <input id="a-clave" type="password"></label>
+        <button class="btn" type="submit">Actualizar</button>
+      </form>
+    </section>
+
+    <!-- BORRAR -->
+    <section id="borrar" hidden>
+      <form id="formBorrar">
+        <label>ID del registro a borrar <input id="b-id" required></label>
+        <button class="btn peligro" type="submit">Borrar</button>
+      </form>
+    </section>
+
+    <p><a href="index.html">← Volver al login (Actividad V)</a></p>
+  </div>
+
+  <script>
+    // =====================================================
+    // 1) CREDENCIALES DE SUPABASE
+    //    👉 CAMBIAR AQUÍ si tu profesor te da otras
+    // =====================================================
+    const SUPABASE_URL = "https://hypxybgvxvpwfqflijty.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_x6A2XiGzM9F2Qlk9xwBUvA_UK3HoJJz";
+
+    // =====================================================
+    // 2) NOMBRES DE TABLA Y COLUMNAS
+    //    👉 CAMBIAR ESTAS 4 LÍNEAS cuando sepas los nombres reales
+    // =====================================================
+    const TABLA       = "usuarios";     // nombre de la tabla
+    const COL_ID      = "id";           // columna que identifica cada registro
+    const COL_USUARIO = "usuario";      // columna del usuario
+    const COL_CLAVE   = "contrasena";   // columna de la contraseña
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const $ = s => document.querySelector(s);
+    $("#config").textContent = `Tabla: ${TABLA} · columnas: ${COL_ID}, ${COL_USUARIO}, ${COL_CLAVE}. Si no coinciden con tu BD, cámbialas en el código (líneas marcadas con 👉).`;
+
+    // =====================================================
+    // OPERACIONES CRUD (también las puedes llamar desde la consola F12)
+    // =====================================================
+
+    // CONSULTAR: lee los registros (con filtro opcional por usuario)
+    async function consultar(filtro = "") {
+      let q = db.from(TABLA).select("*").order(COL_ID, { ascending: true });
+      if (filtro) q = q.ilike(COL_USUARIO, `%${filtro}%`);
+      const { data, error } = await q;
+      console.log("consultar →", { data, error });
+      if (error) return { ok: false, msg: "❌ Error al consultar: " + error.message };
+      return { ok: true, data, msg: data.length ? `✅ Se encontraron ${data.length} registro(s).` : "⚠️ No se encontraron registros." };
+    }
+
+    // INSERTAR: crea un registro nuevo
+    async function insertar(usuario, clave) {
+      if (!usuario || !clave) return { ok: false, msg: "⚠️ Escribe usuario y contraseña." };
+      const { data, error } = await db.from(TABLA).insert({ [COL_USUARIO]: usuario, [COL_CLAVE]: clave }).select();
+      console.log("insertar →", { data, error });
+      if (error) return { ok: false, msg: "❌ Error al insertar: " + error.message };
+      return { ok: true, msg: `✅ Registro insertado: ${usuario}` };
+    }
+
+    // ACTUALIZAR: modifica el registro con ese id (solo los campos que escribas)
+    async function actualizar(id, usuario = "", clave = "") {
+      const cambios = {};
+      if (usuario) cambios[COL_USUARIO] = usuario;
+      if (clave)   cambios[COL_CLAVE] = clave;
+      if (!id) return { ok: false, msg: "⚠️ Escribe el ID del registro." };
+      if (!Object.keys(cambios).length) return { ok: false, msg: "⚠️ Escribe al menos un dato nuevo." };
+      const { data, error } = await db.from(TABLA).update(cambios).eq(COL_ID, id).select();
+      console.log("actualizar →", { data, error });
+      if (error) return { ok: false, msg: "❌ Error al actualizar: " + error.message };
+      if (data.length === 0) return { ok: false, info: true, msg: `⚠️ No se encontró ningún registro con ${COL_ID} = ${id} (o no tienes permiso para modificarlo).` };
+      return { ok: true, msg: `✅ Registro ${id} actualizado.` };
+    }
+
+    // BORRAR: elimina el registro con ese id
+    async function borrar(id) {
+      if (!id) return { ok: false, msg: "⚠️ Escribe el ID del registro." };
+      const { data, error } = await db.from(TABLA).delete().eq(COL_ID, id).select();
+      console.log("borrar →", { data, error });
+      if (error) return { ok: false, msg: "❌ Error al borrar: " + error.message };
+      if (data.length === 0) return { ok: false, info: true, msg: `⚠️ No se encontró ningún registro con ${COL_ID} = ${id} (o no tienes permiso para borrarlo).` };
+      return { ok: true, msg: `✅ Registro ${id} borrado.` };
+    }
+
+    // =====================================================
+    // INTERFAZ
+    // =====================================================
+    function mostrar(r) {
+      const m = $("#mensaje");
+      m.textContent = r.msg;
+      m.className = r.ok ? "ok" : (r.info ? "info" : "err");
+    }
+
+    // Pestañas
+    document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+      ["consultar", "insertar", "actualizar", "borrar"].forEach(id => $("#" + id).hidden = (id !== b.dataset.t));
+      $("#mensaje").textContent = ""; $("#mensaje").className = "";
+    }));
+
+    // Dibuja la tabla de resultados (la contraseña se oculta)
+    function pintarTabla(datos) {
+      const tbody = $("#filas"); tbody.innerHTML = "";
+      datos.forEach(f => {
+        const tr = document.createElement("tr");
+        [f[COL_ID], f[COL_USUARIO], "••••"].forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); });
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function cargar() {
+      const r = await consultar($("#filtro").value.trim());
+      if (r.ok) {
+        pintarTabla(r.data);
+        if (r.data.length === 0) { r.ok = false; r.info = true; }   // sin resultados: aviso amarillo
+      }
+      mostrar(r);
+    }
+    $("#btnBuscar").addEventListener("click", cargar);
+
+    $("#formInsertar").addEventListener("submit", async e => {
+      e.preventDefault();
+      const r = await insertar($("#i-usuario").value.trim(), $("#i-clave").value);
+      mostrar(r); if (r.ok) e.target.reset();
+    });
+    $("#formActualizar").addEventListener("submit", async e => {
+      e.preventDefault();
+      const r = await actualizar($("#a-id").value.trim(), $("#a-usuario").value.trim(), $("#a-clave").value);
+      mostrar(r); if (r.ok) e.target.reset();
+    });
+    $("#formBorrar").addEventListener("submit", async e => {
+      e.preventDefault();
+      const id = $("#b-id").value.trim();
+      if (!confirm(`¿Seguro que quieres borrar el registro ${id}? No se puede deshacer.`)) return;
+      const r = await borrar(id);
+      mostrar(r); if (r.ok) e.target.reset();
+    });
+
+    cargar();   // al abrir la página muestra los registros
+  </script>
+</body>
+</html>
